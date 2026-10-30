@@ -351,6 +351,16 @@ JEV_MALICIOUS_THRESHOLD = float(os.environ.get("JEV_MALICIOUS_THRESHOLD", "0.5")
 # (gemini_client.py::GEMINI_CHAT_MODEL) or vice versa.
 AGENT_JUDGE_REDIRECT_MODEL = os.environ.get("AGENT_JUDGE_REDIRECT_MODEL", "gemini-flash-lite-latest")
 
+# ADR 0108: classifier used only when the jev call fails. Empty means "use
+# gemini_client.GEMINI_CHAT_MODEL" (the main-turn flash model), resolved in
+# judge.py since config/ must not import from modules/.
+AGENT_JUDGE_FALLBACK_MODEL = os.environ.get("AGENT_JUDGE_FALLBACK_MODEL", "")
+# Own bucket (agent_judge_fallback_calls:{agent_id}), never shared with
+# agent_gemini_calls or agent_judge_calls - a long jev outage must not starve
+# real turns. Over budget -> fail-open.
+AGENT_JUDGE_FALLBACK_CALLS_PER_MINUTE = int(os.environ.get("AGENT_JUDGE_FALLBACK_CALLS_PER_MINUTE", "30"))
+AGENT_JUDGE_FALLBACK_CALLS_WINDOW_SECONDS = int(os.environ.get("AGENT_JUDGE_FALLBACK_CALLS_WINDOW_SECONDS", "60"))
+
 # ADR 0093 Phase 1: same minimal-call pattern as AGENT_JUDGE_REDIRECT_MODEL
 # above, for the new BuilderState.CLARIFY state - a cheap, tool-free,
 # history-free call that authors the owner-facing disambiguating question
@@ -568,6 +578,9 @@ __all__ = [
     "JEV_ON_TOPIC_THRESHOLD",
     "JEV_MALICIOUS_THRESHOLD",
     "AGENT_JUDGE_REDIRECT_MODEL",
+    "AGENT_JUDGE_FALLBACK_MODEL",
+    "AGENT_JUDGE_FALLBACK_CALLS_PER_MINUTE",
+    "AGENT_JUDGE_FALLBACK_CALLS_WINDOW_SECONDS",
     "AGENT_CLARIFY_MODEL",
     "AGENT_JUDGE_CALLS_PER_MINUTE",
     "AGENT_JUDGE_CALLS_WINDOW_SECONDS",

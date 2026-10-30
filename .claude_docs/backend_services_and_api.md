@@ -107,7 +107,7 @@ now takes `request: Request`); `modules/chats/router.py::list_my_chats` and
 ## Muted chats (per-user)
 - `chat_service.set_chat_muted(session, user_id, chat_id, muted_until)` → bool (False = not a participant). No role check. `muted_until=None` unmutes. Client picks the duration; server stores the timestamp verbatim. See ADR 0004 + database_schema.md.
 - Endpoints: `PUT /chats/{chat_id}/mute` (body `MuteChatIn {muted_until}`) / `DELETE /chats/{chat_id}/mute` → 204, or 404 if not a member.
-- **Server only acts on mute in one place**: `modules/messaging/send.py::fan_out_message` skips offline push for recipients with `muted_until > now()`. Everything else (hiding badges/notifications) is the client's job.
+- **Server never acts on mute** (ADR 0004 amendment, 2026-10-15): the offline-push filter in `fan_out_message` was removed. Hiding badges/notifications is entirely the client's job.
 - Multi-device sync via `chat_mute_changed` on `user_events:{user_id}` (like `chat_pin_changed`). No system message.
 
 ## Scheduled messages (ADR 0031)

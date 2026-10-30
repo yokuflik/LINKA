@@ -4,7 +4,7 @@ Date: 2026-08-29
 
 ## Status
 
-Accepted
+Accepted (amended 2026-10-15: server-side push filter removed, see end of file)
 
 ## Context
 
@@ -57,3 +57,16 @@ shape as per-user pinning (`Participant.pinned_at`).
   muted_until TIMESTAMPTZ` in `init_db.py` (no migrations — CLAUDE.md).
 - A clock-skewed client could send a slightly-off expiry; harmless for
   this signal.
+
+## Amendment (2026-10-15): no server-side mute enforcement
+
+The offline-push filter in `fan_out_message` was removed. The server no
+longer consults `muted_until` anywhere on the send/fan-out path: it only
+stores and returns it. Muting is purely client-side (no notification, grey
+badge). The "Server enforcement is limited to the offline push path"
+decision and the matching Consequences bullet above are superseded.
+
+Known caveat: once real FCM is wired in (`send_push` is still a stub), an
+offline recipient's OS shows the push before any client code runs. If mute
+must suppress that, it needs data-only pushes handled by a service worker,
+or this server filter restored.

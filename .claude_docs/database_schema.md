@@ -78,7 +78,7 @@ Read this before any change to models, CRUD, partitioning, unread counts, or the
 ## Muted chats (per-user)
 - `Participant.muted_until` (nullable TIMESTAMPTZ). NULL = not muted; a future timestamp = muted until then; "forever" = a far-future timestamp the client sends. **Client owns the duration menu** (8h/1d/1w/forever) — server stores whatever timestamp it's given. See ADR 0004.
 - CRUD `crud_participant.set_chat_muted(session, chat_id, user_id, muted_until)` — set/clear, RETURNING; `None` if not a member.
-- **Only server-side effect**: `modules/messaging/send.py::fan_out_message` drops recipients whose `muted_until > now()` from `offline_ids` before `notification_service.send_push`. Real-time fan-out unchanged (client filters). No cron/cleanup — expiry is passive.
+- **No server-side effect** (ADR 0004 amendment, 2026-10-15): `fan_out_message` no longer filters by `muted_until`; offline push goes to muted recipients too. Muting is purely client-side. No cron/cleanup — expiry is passive.
 - `chat_service.set_chat_muted` publishes `{event: "chat_mute_changed", chat_id, muted_until}` on `user_events:{user_id}` for multi-device sync (same mechanism as `chat_pin_changed`).
 - Exposed: `ChatListItemOut.muted_until` (from `Participant.muted_until`, only via `get_chat_list`). Endpoints `PUT`/`DELETE /chats/{chat_id}/mute` (`PUT` body `{muted_until}`).
 - Column added in `init_db.py` via `ALTER TABLE participants ADD COLUMN IF NOT EXISTS muted_until TIMESTAMPTZ`.

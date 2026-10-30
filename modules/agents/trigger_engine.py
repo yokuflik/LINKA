@@ -30,6 +30,7 @@ latency from ~AGENT_INVOKE_DEBOUNCE_POLL_INTERVAL_SECONDS +
 AGENT_INVOKE_DEBOUNCE_SECONDS (~3s) down to a single Redis round-trip.
 """
 import asyncio
+from contextlib import suppress
 import logging
 from datetime import datetime, timezone
 from typing import Optional
@@ -160,6 +161,9 @@ async def _notify_activation_quota_exceeded(session: AsyncSession, owner_agent_c
         await send_system_message(session, owner_agent_chat_id, _ACTIVATION_QUOTA_NOTICE)
     except Exception:
         logger.exception("failed to notify owner of agent activation quota for chat %s", owner_agent_chat_id)
+        if acquired:
+            with suppress(Exception):
+                await redis_client.delete(cooldown_key)
 
 
 def _within_time_window(window: dict, now: datetime) -> bool:

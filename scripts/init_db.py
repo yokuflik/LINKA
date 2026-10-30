@@ -254,6 +254,9 @@ async def main(drop: bool) -> None:
                 # category before this column existed).
                 "ALTER TABLE agent_judge_log ADD COLUMN IF NOT EXISTS is_malicious "
                 "BOOLEAN NOT NULL DEFAULT false",
+                # ADR 0108: verdict engine, existing table - prior rows "none".
+                "ALTER TABLE agent_judge_log ADD COLUMN IF NOT EXISTS engine "
+                "VARCHAR(32) NOT NULL DEFAULT 'none'",
                 # ADR 0088: unseeable-media escalation flag, existing table -
                 # prior rows default to false (never evaluated for this
                 # category before this column existed).

@@ -437,3 +437,15 @@ agents-module step) - import-smoke-tested only.
 Also used by ADR 0055's `resume_paused_chat` config tool (see `ai_agent.md`'s
 Schema section) to resolve a named person to the chat that should be
 resumed.
+
+
+## ADR 0108: Gemini fallback when jev fails
+
+`judge.evaluate_message` (text path only): `_scores_via_jev` -> on `TypeSafeError`/malformed
+(`KeyError`/`TypeError`/`ValueError`) -> `_scores_via_gemini` (one isolated `generate_structured`
+call, same 4 question texts from `_build_jev_questions`, 4 booleans mapped to 1.0/0.0 so the existing
+`JEV_*_THRESHOLD`s apply) -> if that also fails (or its bucket is spent) -> fail-open as before.
+Model: `AGENT_JUDGE_FALLBACK_MODEL` (empty = `GEMINI_CHAT_MODEL`). Bucket
+`agent_judge_fallback_calls` (`AGENT_JUDGE_FALLBACK_CALLS_PER_MINUTE`=30). `AgentJudgeLog.engine`
+= `jev`/`gemini_fallback`/`fail_open`/`none` (ALTER in `init_db.py`). The unseeable-media path
+(ADR 0088) has no fallback. Tests: `tests/modules/agents/test_judge.py` (ADR 0108 section).

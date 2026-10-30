@@ -343,6 +343,9 @@ class AgentJudgeLog(Base):
     reason = Column(Text, nullable=False)
     is_follow_up_flag = Column(Boolean, nullable=False)
     is_malicious = Column(Boolean, nullable=False, server_default="false")
+    # ADR 0108: which engine produced the verdict - jev | gemini_fallback |
+    # fail_open | none (no classification ran).
+    engine = Column(String(32), nullable=False, server_default="none")
     # ADR 0088: true when the triggering message was media-only and jev
     # judged the attachment as plausibly needing a human to actually view it
     # (the "unseeable media" escalation gate).

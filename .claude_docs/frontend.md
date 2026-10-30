@@ -148,7 +148,7 @@ There is **no real client app** — only a single-file HTML/Vue PoC (`poc/`) for
 - `ChatContextMenu.js` — right-click menu on a chat row: "Pin to top"/"Unpin" + mute. Same fixed-overlay pattern as `MessageContextMenu`. State in `useChats`: `chatMenuChatId`/`chatMenuItem`/`chatMenuPosition`, `openChatContextMenu`/`closeChatContextMenu`/`togglePinFromMenu`.
 
 ## Muted chats
-- Backend: `Participant.muted_until` + `PUT`/`DELETE /chats/{id}/mute` (ADR 0004). Server only suppresses offline push; the client does the visible part.
+- Backend: `Participant.muted_until` + `PUT`/`DELETE /chats/{id}/mute` (ADR 0004). The server only stores `muted_until` (no push filtering, ADR 0004 amendment); the client does everything visible.
 - `ChatContextMenu` mute: when not muted, "Mute" expands to presets (8 hours / 1 day / 1 week / Forever) + "Custom…" with a `datetime-local` picker (any absolute expiry — the server takes any `muted_until`). When muted, one "Unmute" entry with the expiry as a hint.
 - `useChats`: `MUTE_PRESETS`, `muteChat(chatId, presetKey)` / `muteChatUntil(chatId, iso)` / `unmuteChat(chatId)` (all optimistic on `item.muted_until`, roll back on failure), `isChatMuted(item)` (future-expiry check), `mutedUntilLabel(item)` ('' for a year-9999 "forever"). Menu handlers: `mutePresetFromMenu` / `muteUntilFromMenu` / `unmuteFromMenu`. "Forever" = ISO `9999-12-31T23:59:59Z`.
 - **Multi-device:** server echoes `chat_mute_changed {chat_id, muted_until}` on the personal channel; `useWsRouter` sets `item.muted_until` in place (acting tab's echo is a no-op).
@@ -278,3 +278,8 @@ There is **no real client app** — only a single-file HTML/Vue PoC (`poc/`) for
 - Banner above the composer (`showOutboxBanner` = queue non-empty **and** socket not open): "No connection — N message(s) will send when you're back online."
 - **Tab close = lost.** Queue is never persisted. But the optimistic bubbles are written through to the message cache with `pending:true`; on next load `selectChat`'s cache-hit path calls `markStalePendingAsFailed()` → those become ⚠️ "not sent" bubbles. Tapping the ⚠️ (`MessageList` `@retry-message` → `retryFailedMessage`) rebuilds the frame and re-queues.
 - `logout` calls `clearOutbox()` (drops queue + timers + flags lingering bubbles).
+
+## Mobile viewport (phone layout)
+- `body` height is `100dvh` via the `<style>` block (no `h-screen` class - it outranked the element rule and forced `100vh`, taller than the visible iOS viewport, which let the document scroll the header under the status bar).
+- `<768px`: `#app` is `position: fixed; inset: 0` so it shares the layout viewport with fixed overlays (`AgentDrawer`); a tiny pre-Vue script snaps `window.scrollTo(0,0)` on `focusout` / `visualViewport.resize` when no input is focused.
+- `AgentDrawer` is `top: var(--header-h); bottom: 0` on all widths (no `100dvh` height calc). Its composer pads `env(safe-area-inset-bottom) + --input-bottom-gap`, same as `MessageInput`.

@@ -87,7 +87,8 @@
 <script src="components/AvatarLightbox.js?v=2026.10.04-3"></script>
 <script src="components/AuthScreen.js?v=2026.10.04-3"></script>
 <script src="components/AppHeader.js?v=2026.10.04-3"></script>
-<script src="components/ChatSidebar.js?v=2026.10.04-3"></script>
+<script src="composables/longPress.js?v=2026.10.30"></script>
+<script src="components/ChatSidebar.js?v=2026.10.30"></script>
 <script src="components/ChatContextMenu.js?v=2026.10.04-3"></script>
 <script src="components/ChatHeader.js?v=2026.10.04-3"></script>
 <script src="components/VoiceMessage.js?v=2026.10.04-3"></script>
@@ -97,12 +98,12 @@
 <script src="components/ForwardModal.js?v=2026.10.04-3"></script>
 <script src="components/MessageDetailsModal.js?v=2026.10.04-3"></script>
 <script src="components/MembersModal.js?v=2026.10.04-3"></script>
-<script src="components/ChatProfileModal.js?v=2026.10.04-3"></script>
+<script src="components/ChatProfileModal.js?v=2026.10.30"></script>
 <script src="components/ProfileEditModal.js?v=2026.10.04-3"></script>
 <script src="components/SettingsModal.js?v=2026.10.04-3"></script>
-<script src="components/AgentChatView.js?v=2026.09.28"></script>
+<script src="components/AgentChatView.js?v=2026.10.30"></script>
 <script src="components/AgentSettingsView.js?v=2026.10.04-3"></script>
-<script src="components/AgentDrawer.js?v=2026.09.28"></script>
+<script src="components/AgentDrawer.js?v=2026.10.30"></script>
 <script src="components/UsageProgressBar.js?v=2026.10.04-3"></script>
 <script src="components/SearchModal.js?v=2026.10.04-3"></script>
 <script src="components/NewChatModal.js?v=2026.10.04-3"></script>
@@ -153,11 +154,15 @@
   :root { --header-h: calc(3.5rem + env(safe-area-inset-top, 0px)); }
   /* Phone only: lock the page itself so only the chat list / message list scroll
      (header, input bar stay fixed). 100dvh tracks the visible mobile viewport. */
+  body { height: 100vh; height: 100dvh; }
   @media (max-width: 767px) {
     html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
     body { height: 100vh; height: 100dvh; width: 100%; }
     :root { --input-bottom-gap: 1.25rem; }
-    #app { height: 100%; overflow: hidden; }
+    /* Pin the app shell to the layout viewport so an iOS document scroll
+       (keyboard close, rotation) can't push the header under the status bar
+       or misalign it with fixed overlays like the AgentDrawer. */
+    #app { position: fixed; inset: 0; height: auto; overflow: hidden; }
     /* Inputs under 16px make iOS Safari auto-zoom on focus. */
     input, textarea, select { font-size: 16px !important; }
     #app main, #app aside { min-height: 0; overflow: hidden; }
@@ -301,7 +306,7 @@
   }
 </style>
 </head>
-<body class="h-screen bg-slate-100 text-slate-900 antialiased">
+<body class="bg-slate-100 text-slate-900 antialiased">
 <div id="app" class="h-full"></div>
 
 <!-- First-load splash (plain DOM, outside Vue). Removed once the app decides
@@ -323,6 +328,17 @@
       setTimeout(function () { el.remove(); }, 450);
     };
     setTimeout(window.__hideSplash, 6000); // safety net
+  })();
+  // iOS may leave the document scrolled after the keyboard closes; snap it
+  // back so the fixed app shell lines up with the screen again.
+  (function () {
+    var snap = function () {
+      var a = document.activeElement;
+      if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return;
+      if (window.scrollY || window.scrollX) window.scrollTo(0, 0);
+    };
+    document.addEventListener('focusout', function () { setTimeout(snap, 50); });
+    if (window.visualViewport) window.visualViewport.addEventListener('resize', snap);
   })();
 </script>
 

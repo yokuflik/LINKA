@@ -47,6 +47,17 @@ const ChatProfileModal = {
     'update:ownerTransferTargetId',
     'update:addMemberSearchQuery', 'add-member-search-input', 'add-member-search', 'add-member',
   ],
+  created() {
+    this.longPress = createLongPress((member) => this.$emit('open-member-options', member));
+  },
+  methods: {
+    onMemberContextMenu(member) {
+      // open-member-options toggles, so Android's native contextmenu after
+      // our long-press would close the menu again - skip it.
+      if (this.longPress.justFired()) { this.longPress.reset(); return; }
+      this.$emit('open-member-options', member);
+    },
+  },
   computed: {
     phoneNumber() {
       return this.peerUser && this.peerUser.phone_number ? this.peerUser.phone_number : '';
@@ -100,9 +111,13 @@ const ChatProfileModal = {
 
             <div class="divide-y divide-slate-100">
               <div v-for="member in activeChatMembers" :key="member.user.id" class="relative">
-                <div class="py-2 flex items-center justify-between gap-2 cursor-pointer hover:bg-slate-50 -mx-1 px-1 rounded"
+                <div class="py-2 flex items-center justify-between gap-2 cursor-pointer hover:bg-slate-50 -mx-1 px-1 rounded select-none"
                      @click="$emit('open-member-profile', member)"
-                     @contextmenu.prevent="$emit('open-member-options', member)">
+                     @contextmenu.prevent="onMemberContextMenu(member)"
+                     @touchstart.passive="longPress.start($event, member)"
+                     @touchmove.passive="longPress.move($event)"
+                     @touchend="longPress.end($event)" @touchcancel="longPress.end($event)"
+                     style="-webkit-touch-callout: none">
                   <span class="flex items-center gap-2 min-w-0">
                     <Avatar :url="userAvatarUrl(member.user)" :preview="userAvatarPreview(member.user)"
                             :name="memberDisplayName(member)" :colorKey="member.user.id" :enlargeable="false"

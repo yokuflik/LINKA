@@ -28,6 +28,16 @@ const ChatSidebar = {
     agentUnreadCount: { type: Number, default: 0 },
   },
   emits: ['open-new-chat', 'select-chat', 'chat-contextmenu', 'set-chat-filter', 'open-agent', 'report-bug'],
+  created() {
+    this.longPress = createLongPress((chatId, event) => this.$emit('chat-contextmenu', { chatId, event }));
+  },
+  methods: {
+    onRowContextMenu(chatId, event) {
+      // Android fires a native contextmenu after our long-press - skip it.
+      if (this.longPress.justFired()) { this.longPress.reset(); return; }
+      this.$emit('chat-contextmenu', { chatId, event });
+    },
+  },
   template: `
     <aside class="w-full md:w-72 shrink-0 flex flex-col border-r border-slate-200 bg-white">
       <div class="p-3 border-b border-slate-200">
@@ -83,8 +93,12 @@ const ChatSidebar = {
           </div>
         </div>
         <div v-for="item in filteredChats" :key="item.chat.id" @click="$emit('select-chat', item.chat.id)"
-                @contextmenu.prevent="$emit('chat-contextmenu', { chatId: item.chat.id, event: $event })"
-                class="relative w-full text-left px-3 py-2.5 border-b border-slate-100 flex items-center gap-3 cursor-pointer transition-colors"
+                @contextmenu.prevent="onRowContextMenu(item.chat.id, $event)"
+                @touchstart.passive="longPress.start($event, item.chat.id)"
+                @touchmove.passive="longPress.move($event)"
+                @touchend="longPress.end($event)" @touchcancel="longPress.end($event)"
+                style="-webkit-touch-callout: none"
+                class="relative w-full text-left px-3 py-2.5 border-b border-slate-100 flex items-center gap-3 cursor-pointer transition-colors select-none"
                 :class="!agentActive && item.chat.id === activeChatId ? 'bg-teal-50 hover:bg-teal-50' : 'hover:bg-slate-50'">
           <span v-if="!agentActive && item.chat.id === activeChatId"
                 class="absolute inset-y-0 left-0 w-1.5 bg-teal-600"></span>

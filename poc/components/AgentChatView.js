@@ -537,7 +537,8 @@ const AgentChatView = {
       <p v-if="captionRequiredWarning" class="shrink-0 px-3 pt-1 text-[11px] text-rose-600">
         Please describe what this file is before sending - your agent needs it to know when to reuse it.
       </p>
-      <div class="shrink-0 border-t border-slate-200 p-2 flex items-center gap-2">
+      <div class="shrink-0 border-t border-slate-200 p-2 flex items-center gap-2"
+           style="padding-bottom: calc(env(safe-area-inset-bottom, 0px) + var(--input-bottom-gap, 0.5rem))">
         <div class="relative shrink-0 self-end">
           <button type="button" @click="toggleAttachMenu" :disabled="usageBlocked"
                   class="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 text-xl leading-none flex items-center justify-center disabled:opacity-40 disabled:cursor-not-allowed"

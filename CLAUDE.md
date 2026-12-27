@@ -175,6 +175,7 @@ Rows are one-liners; the ADR file holds the full rationale (this index is loaded
 | `0106-agent-trigger-evaluation-via-stream-and-owner-gate.md` | Trigger evaluation leaves the send path: fan-out worker gates on one `SMISMEMBER agent:enabled_owners` (recipients; sender for the owner-agent chat), XADDs `agent_trigger_stream`; `AgentTriggerConsumer` in `agent_worker` runs the engine; infra errors refund quota + bounded per-owner requeue, bad agent config notifies the owner; SET reconciled vs DB at start + every 600s | Accepted |
 | `0107-vector-embedding-retry-queue-and-task-type.md` | Vector embed flush requeues failed items (429 → global backoff key, 4xx → bisect + drop poison, 5xx → `attempts+1`, max 5); before-search drain bounded to 3 rounds; `taskType` `RETRIEVAL_DOCUMENT`/`RETRIEVAL_QUERY` + task type in cache keys; thresholds recalibrated by a read-only script. Extends ADR 0042 | Accepted |
 | `0108-judge-gemini-fallback-on-jev-failure.md` | Judge text path: jev failure -> isolated Gemini boolean classifier (main flash model, own `agent_judge_fallback_calls` bucket) -> fail-open only if both fail; `agent_judge_log.engine` column; media path unchanged | Accepted |
+| `0109-agent-worker-slot-first-reads-and-gemini-retry.md` | `agent_worker` takes a semaphore slot before reading the stream and skips reclaimed entries it is already running (fixes duplicate/self-superseded turns); claim idle 60s -> 120s; bounded Gemini 429/503 retry in `gemini_client`; `TurnUsage.cached_tokens` + usage log line | Accepted |
 
 ---
 

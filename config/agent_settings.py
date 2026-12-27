@@ -25,12 +25,14 @@ AGENT_ACTIVATION_QUOTA_WINDOW_SECONDS = int(
 AGENT_INVOKE_STREAM_GROUP = os.environ.get("AGENT_INVOKE_STREAM_GROUP", "agent_worker")
 AGENT_INVOKE_STREAM_BATCH = int(os.environ.get("AGENT_INVOKE_STREAM_BATCH", "10"))
 AGENT_INVOKE_STREAM_BLOCK_MS = int(os.environ.get("AGENT_INVOKE_STREAM_BLOCK_MS", "5000"))
+# Must stay above AGENT_TURN_TIMEOUT_SECONDS + AGENT_TURN_LOCK_TTL_MARGIN_SECONDS,
+# or another worker can reclaim a turn that is still running (ADR 0109).
 AGENT_INVOKE_STREAM_CLAIM_IDLE_MS = int(
-    os.environ.get("AGENT_INVOKE_STREAM_CLAIM_IDLE_MS", "60000")
+    os.environ.get("AGENT_INVOKE_STREAM_CLAIM_IDLE_MS", "120000")
 )
 # Bounds how many invocations one agent_worker process runs concurrently
-# (asyncio.Semaphore, actually enforced in AgentInvokeConsumer._drain_shard's
-# per-entry task dispatch - ADR 0094) - independent of the per-agent Gemini/
+# (asyncio.Semaphore, acquired by AgentInvokeConsumer.run_forever before it
+# reads from the stream - ADR 0094/0109) - independent of the per-agent Gemini/
 # tool rate limits, this just caps this process's own memory/DB-connection
 # footprint. Default 3: conservative starting point for the 1GB single-host
 # demo deploy (ADR 0007) - each concurrent turn holds a DB session/connection
@@ -114,6 +116,17 @@ AGENT_GEMINI_CALLS_WINDOW_SECONDS = int(os.environ.get("AGENT_GEMINI_CALLS_WINDO
 # owner-facing notice rather than looping forever.
 AGENT_GEMINI_BUDGET_RETRY_SECONDS = float(os.environ.get("AGENT_GEMINI_BUDGET_RETRY_SECONDS", "5"))
 AGENT_GEMINI_BUDGET_MAX_RETRIES = int(os.environ.get("AGENT_GEMINI_BUDGET_MAX_RETRIES", "6"))
+
+# ADR 0109: retries of one Gemini HTTP call on 429/503 (Google's own limit or
+# overload, unrelated to the per-agent budget above). MAX_WAIT caps the total
+# time slept across all retries of a single call.
+AGENT_GEMINI_HTTP_MAX_RETRIES = int(os.environ.get("AGENT_GEMINI_HTTP_MAX_RETRIES", "3"))
+AGENT_GEMINI_HTTP_RETRY_BASE_SECONDS = float(
+    os.environ.get("AGENT_GEMINI_HTTP_RETRY_BASE_SECONDS", "1")
+)
+AGENT_GEMINI_HTTP_RETRY_MAX_WAIT_SECONDS = float(
+    os.environ.get("AGENT_GEMINI_HTTP_RETRY_MAX_WAIT_SECONDS", "20")
+)
 
 # Function-calling round-trips per turn. ADR 0047 decision 1: raised 4 -> 8 -
 # Agentic RAG (get_knowledge_index followed by one or more fetch_chunk calls)
@@ -530,6 +543,9 @@ __all__ = [
     "AGENT_GEMINI_CALLS_WINDOW_SECONDS",
     "AGENT_GEMINI_BUDGET_RETRY_SECONDS",
     "AGENT_GEMINI_BUDGET_MAX_RETRIES",
+    "AGENT_GEMINI_HTTP_MAX_RETRIES",
+    "AGENT_GEMINI_HTTP_RETRY_BASE_SECONDS",
+    "AGENT_GEMINI_HTTP_RETRY_MAX_WAIT_SECONDS",
     "AGENT_TURN_MAX_TOOL_ROUNDTRIPS",
     "AGENT_MAX_CONTINUATION_MESSAGES",
     "AGENT_EMPTY_RESPONSE_MAX_RETRIES",

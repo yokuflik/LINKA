@@ -112,64 +112,94 @@ class AgentInvokeConsumer(BaseStreamConsumer):
         Fix: decouple "read entries from the stream" from "wait for them to
         finish processing" entirely. One tight pump loop keeps calling
         xreadgroup/XAUTOCLAIM and fire-and-forget dispatches a task per
-        entry; a separate bounded set of in-flight tasks (capped at
-        AGENT_WORKER_CONCURRENCY via self._semaphore, acquired inside each
-        task before it does any real work) is all that limits how many
-        turns run at once - the pump itself never awaits a turn's own
-        completion before reading the next batch."""
+        entry, never awaiting a specific turn before reading again.
+
+        ADR 0109: the pump takes self._semaphore slots BEFORE reading and
+        reads at most that many entries, so an entry never waits in process
+        memory - there it would look idle to XAUTOCLAIM and be dispatched a
+        second time. Each task's slot is released when the task ends."""
         try:
             await self.ensure_group()
         except Exception:
             logger.exception("%s: ensure_group failed, will retry", self.name)
 
         stop_event = stop_event or asyncio.Event()
-        in_flight: set[asyncio.Task] = set()
+        in_flight: dict[str, asyncio.Task] = {}  # entry_id -> task
+        slots = 0  # acquired by the pump, not yet handed to a task
         stream_key = settings.AGENT_INVOKE_STREAM_KEY
 
         async def _process_one(entry_id, fields: dict) -> None:
-            async with self._semaphore:
-                async with session_scope() as entry_session:
-                    try:
-                        await self.process_entry(entry_session, fields)
-                    except asyncio.CancelledError:
-                        raise
-                    except _TurnBusy as busy:
-                        logger.info(
-                            "%s: entry %s deferred, turn busy (%s), will be reclaimed",
-                            self.name, entry_id, busy,
-                        )
-                        await entry_session.rollback()
-                        return
-                    except Exception:
-                        logger.exception(
-                            "%s: entry %s failed transiently, will be reclaimed",
-                            self.name, entry_id,
-                        )
-                        await entry_session.rollback()
-                        return
+            async with session_scope() as entry_session:
+                try:
+                    await self.process_entry(entry_session, fields)
+                except asyncio.CancelledError:
+                    raise
+                except _TurnBusy as busy:
+                    logger.info(
+                        "%s: entry %s deferred, turn busy (%s), will be reclaimed",
+                        self.name, entry_id, busy,
+                    )
+                    await entry_session.rollback()
+                    return
+                except Exception:
+                    logger.exception(
+                        "%s: entry %s failed transiently, will be reclaimed",
+                        self.name, entry_id,
+                    )
+                    await entry_session.rollback()
+                    return
             await self._ack_with_retry(stream_key, [entry_id])
+
+        def _dispatch(entry_id, fields: dict) -> None:
+            task = asyncio.create_task(_process_one(entry_id, fields))
+            in_flight[entry_id] = task
+
+            # A done callback, not a `finally` in the task: it also runs for a
+            # task cancelled before its first step.
+            def _finished(_task: asyncio.Task) -> None:
+                in_flight.pop(entry_id, None)
+                self._semaphore.release()
+
+            task.add_done_callback(_finished)
 
         try:
             while not stop_event.is_set():
                 try:
+                    if self._semaphore.locked() and in_flight:
+                        # All slots busy: wait for one, waking up regularly to
+                        # refresh liveness and notice a shutdown.
+                        await touch_app_liveness()
+                        await asyncio.wait(
+                            in_flight.values(), timeout=1.0, return_when=asyncio.FIRST_COMPLETED
+                        )
+                        continue
+                    # At least one slot, always: COUNT 0 would mean "no limit".
+                    await self._semaphore.acquire()
+                    slots = 1
+                    while slots < self.default_batch and not self._semaphore.locked():
+                        await self._semaphore.acquire()
+                        slots += 1
+
                     response = await redis_client.xreadgroup(
                         self.group,
                         self.consumer_name,
                         {stream_key: ">"},
-                        count=self.default_batch,
+                        count=slots,
                         block=self.block_ms or None,
                     )
                     entries: list = list(response[0][1]) if response else []
 
-                    if len(entries) < self.default_batch:
-                        entries.extend(
-                            await self._claim_stale(stream_key, self.default_batch - len(entries))
-                        )
-
+                    # Dispatch new entries before the reclaim call: if that
+                    # one raises, they are already running, not lost.
                     for entry_id, fields in entries:
-                        task = asyncio.create_task(_process_one(entry_id, fields))
-                        in_flight.add(task)
-                        task.add_done_callback(in_flight.discard)
+                        slots -= 1
+                        _dispatch(entry_id, fields)
+                    if slots:
+                        for entry_id, fields in await self._claim_stale(stream_key, slots):
+                            if entry_id in in_flight:
+                                continue  # our own long-running turn, not stale
+                            slots -= 1
+                            _dispatch(entry_id, fields)
 
                     await touch_app_liveness()
                     if not entries:
@@ -179,22 +209,27 @@ class AgentInvokeConsumer(BaseStreamConsumer):
                 except Exception:
                     logger.exception("%s: drain iteration failed", self.name)
                     await asyncio.sleep(1.0)
+                finally:
+                    # Give back what this iteration did not use.
+                    while slots:
+                        slots -= 1
+                        self._semaphore.release()
         except asyncio.CancelledError:
-            for task in in_flight:
+            tasks = list(in_flight.values())
+            for task in tasks:
                 task.cancel()
-            for task in list(in_flight):
+            for task in tasks:
                 with contextlib.suppress(asyncio.CancelledError):
                     await task
             raise
 
         if in_flight:
-            await asyncio.gather(*in_flight, return_exceptions=True)
+            await asyncio.gather(*in_flight.values(), return_exceptions=True)
 
     async def process_entry(self, session: AsyncSession, fields: dict) -> None:
-        # ADR 0094: concurrency is now bounded by _drain_shard's own
-        # semaphore acquisition (one per dispatched entry, around this whole
-        # call) rather than here - process_entry itself no longer touches
-        # self._semaphore.
+        # ADR 0094/0109: concurrency is bounded by run_forever, which takes a
+        # semaphore slot before reading each entry, rather than here -
+        # process_entry itself does not touch self._semaphore.
         agent_id = int(fields["agent_id"])
         kind = fields.get("kind", "message")
 

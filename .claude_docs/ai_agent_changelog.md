@@ -350,3 +350,13 @@ total `AGENT_BULK_FETCH_MAX_CHARS` (60000, at least 1 message/page), `has_more` 
 ## Self-targeted send + generic denial hint (2026-10-03, no ADR)
 
 Bug: owner says "send me a message" -> `send_message(target_user_id=owner)` tried `get_or_create_private_chat(owner, owner)`; the model then flailed with workarounds. Fixes: (1) `_tool_send_message` raises `ToolDeniedError(SELF_TARGET_REASON)` when `target_user_id == owner_user_id`; `_tool_resolve_user` returns `{found, is_owner: true, note}` for the owner without opening a chat (a `chat_id` pointing at a owner-only chat is NOT blocked). (2) `dispatch_tool_call` adds `"hint": DENIAL_HINT` (`tools/common.py`) to every `ToolDeniedError` result - "hard block, don't retry/workaround, tell the owner in one sentence". (3) `builder_flow.STYLE_RULES` section "When a tool is blocked" (all config/help states). Tests: `tests/modules/agents/tools/test_self_target.py`.
+
+## Worker slot-first reads, Gemini 429/503 retry, cached tokens (ADR 0109, 2026-12-27)
+
+Bug: entries waiting >60s for a semaphore slot (or turns running >60s) were
+reclaimed by the same worker and dispatched twice. `AgentInvokeConsumer.run_forever`
+now takes a slot before `xreadgroup`, skips reclaimed ids already in flight, and
+`AGENT_INVOKE_STREAM_CLAIM_IDLE_MS` is 120000 (must exceed turn timeout + lock margin).
+`gemini_client._post_with_retry` retries 429/503. `TurnUsage.cached_tokens` + INFO line
+`Gemini usage: model=.. prompt=.. cached=..`. Tests: `test_invoke_worker_slots.py`,
+`test_gemini_client.py`.

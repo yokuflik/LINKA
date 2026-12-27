@@ -10,8 +10,10 @@ Per-agent rate limit (5 calls/minute, ADR 0045) is enforced by the caller
 (invoke_worker.py) via infra.ratelimit.service, not in here - this module is
 a thin, stateless transport.
 """
+import asyncio
 import json
 import logging
+import random
 from dataclasses import dataclass
 from typing import Any, Optional
 
@@ -29,6 +31,8 @@ class TurnUsage:
     prompt_tokens: int
     completion_tokens: int
     total_tokens: int
+    # Part of prompt_tokens served from Gemini's implicit cache (ADR 0109).
+    cached_tokens: int = 0
 
 
 @dataclass
@@ -54,6 +58,48 @@ def _require_api_key() -> str:
     if not key:
         raise GeminiChatError("GEMINI_API_KEY is not configured")
     return key
+
+
+_RETRYABLE_STATUS_CODES = frozenset({429, 503})
+
+
+def _requested_retry_delay(resp: httpx.Response) -> float:
+    """Seconds Google asked us to wait (google.rpc.RetryInfo), 0 if absent."""
+    try:
+        for detail in resp.json()["error"].get("details", []):
+            if detail.get("@type", "").endswith("google.rpc.RetryInfo"):
+                return float(detail["retryDelay"].removesuffix("s"))
+    except (ValueError, KeyError, TypeError, AttributeError):
+        pass
+    return 0.0
+
+
+async def _post_with_retry(url: str, api_key: str, body: dict) -> httpx.Response:
+    """POSTs to Gemini, retrying 429/503 with exponential backoff + jitter
+    (ADR 0109). Returns the last response, whatever its status - the caller
+    turns a failure into GeminiChatError. Timeouts are not retried."""
+    max_retries = settings.AGENT_GEMINI_HTTP_MAX_RETRIES
+    wait_left = settings.AGENT_GEMINI_HTTP_RETRY_MAX_WAIT_SECONDS
+    async with httpx.AsyncClient(timeout=settings.GEMINI_HTTP_TIMEOUT_SECONDS) as client:
+        for attempt in range(max_retries + 1):
+            resp = await client.post(url, params={"key": api_key}, json=body)
+            if resp.status_code not in _RETRYABLE_STATUS_CODES or attempt == max_retries:
+                return resp
+            # Jitter spreads out turns that were all rejected at the same moment.
+            backoff = settings.AGENT_GEMINI_HTTP_RETRY_BASE_SECONDS * 2**attempt
+            delay = _requested_retry_delay(resp) + backoff * random.uniform(0.5, 1.0)
+            if delay > wait_left:
+                logger.warning(
+                    "Gemini %s: needs %.1fs, only %.1fs of retry time left, giving up",
+                    resp.status_code, delay, wait_left,
+                )
+                return resp
+            wait_left -= delay
+            logger.warning(
+                "Gemini %s: retry %d/%d in %.1fs", resp.status_code, attempt + 1, max_retries, delay
+            )
+            await asyncio.sleep(delay)
+    return resp
 
 
 def _to_gemini_value(value: Any) -> Any:
@@ -100,8 +146,7 @@ async def generate_turn(
         body["generationConfig"] = {"maxOutputTokens": max_output_tokens}
 
     try:
-        async with httpx.AsyncClient(timeout=settings.GEMINI_HTTP_TIMEOUT_SECONDS) as client:
-            resp = await client.post(url, params={"key": api_key}, json=body)
+        resp = await _post_with_retry(url, api_key, body)
         if resp.status_code == 429:
             raise GeminiChatError("Gemini rate limit / quota exceeded (429)")
         if resp.status_code >= 400:
@@ -120,6 +165,12 @@ async def generate_turn(
                 prompt_tokens=int(usage_raw.get("promptTokenCount", 0)),
                 completion_tokens=int(usage_raw.get("candidatesTokenCount", 0)),
                 total_tokens=int(usage_raw.get("totalTokenCount", 0)),
+                cached_tokens=int(usage_raw.get("cachedContentTokenCount", 0)),
+            )
+            logger.info(
+                "Gemini usage: model=%s prompt=%d cached=%d output=%d",
+                data.get("modelVersion"), usage.prompt_tokens, usage.cached_tokens,
+                usage.completion_tokens,
             )
         if not (candidates[0].get("content") or {}).get("parts"):
             logger.warning(
@@ -184,8 +235,7 @@ async def generate_structured(
         body["systemInstruction"] = {"parts": [{"text": system_prompt}]}
 
     try:
-        async with httpx.AsyncClient(timeout=settings.GEMINI_HTTP_TIMEOUT_SECONDS) as client:
-            resp = await client.post(url, params={"key": api_key}, json=body)
+        resp = await _post_with_retry(url, api_key, body)
         if resp.status_code == 429:
             raise GeminiChatError("Gemini rate limit / quota exceeded (429)")
         if resp.status_code >= 400:

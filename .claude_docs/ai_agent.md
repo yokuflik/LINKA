@@ -289,6 +289,7 @@ retrieval: **`.claude_docs/ai_agent_schema.md`**.
 | Limit | Scope | Mechanism |
 |---|---|---|
 | Gemini API calls | 30/min per-agent (ADR 0047 decision 1) | `agent_gemini_calls:{agent_id}` |
+| Gemini HTTP 429/503 (Google's limit, not ours) | per call: 3 retries, 20s total wait (ADR 0109) | `gemini_client._post_with_retry`, honours `RetryInfo`; not counted in the row above |
 | LLM Judge calls | 60/min per-agent (ADR 0053, own bucket, never shares the Gemini API calls budget above) | `ratelimit:agent_judge_calls:{agent_id}` |
 | Function-call recursion | 8 round-trips/turn (ADR 0047 decision 1) | in-process cap |
 | Trigger activation quota | 100/hour per-agent | `ratelimit:agent_activation:{agent_id}`, Redis fixed-window |

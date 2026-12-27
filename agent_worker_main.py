@@ -23,7 +23,7 @@ from infra.redis.client import close_redis
 from modules.agents import invoke_worker
 
 logging.basicConfig(level=logging.INFO)
-# httpx logs full request URLs at INFO, which include the Gemini API key.
+# httpx logs one line per request at INFO - noise next to our own usage line.
 logging.getLogger("httpx").setLevel(logging.WARNING)
 logger = logging.getLogger(__name__)
 

@@ -360,3 +360,10 @@ now takes a slot before `xreadgroup`, skips reclaimed ids already in flight, and
 `gemini_client._post_with_retry` retries 429/503. `TurnUsage.cached_tokens` + INFO line
 `Gemini usage: model=.. prompt=.. cached=..`. Tests: `test_invoke_worker_slots.py`,
 `test_gemini_client.py`.
+
+## Gemini API key leaked into logs (2026-12-27, no ADR)
+
+The key was sent as `?key=`; httpx includes the URL in `HTTPStatusError` text, so a
+Gemini error status (e.g. 400) logged it. The semantic-search 502 handler in `main.py`
+also returns that text to the client. Both Gemini clients now send `x-goog-api-key`. Tests: `*api_key*`
+in both `test_gemini_client.py` files.

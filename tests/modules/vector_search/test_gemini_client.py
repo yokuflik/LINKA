@@ -31,7 +31,7 @@ class _FakeResponse:
 
 
 def _patch_post(monkeypatch, response: _FakeResponse):
-    async def _fake_post(self, url, params=None, json=None):
+    async def _fake_post(self, url, headers=None, json=None):
         return response
 
     monkeypatch.setattr(httpx.AsyncClient, "post", _fake_post)
@@ -93,7 +93,7 @@ async def test_embed_query_malformed_response_raises_provider_error(monkeypatch)
 def _capture_post(monkeypatch, response):
     seen = {}
 
-    async def _fake_post(self, url, params=None, json=None):
+    async def _fake_post(self, url, headers=None, json=None):
         seen["body"] = json
         return response
 
@@ -124,3 +124,24 @@ async def test_embed_batch_4xx_exposes_status_class(monkeypatch):
     with pytest.raises(EmbeddingProviderError) as ei:
         await gemini_client.embed_batch(["a"])
     assert ei.value.is_client_error
+
+
+@pytest.mark.parametrize("call", ["batch", "query"])
+async def test_api_key_is_sent_in_header_and_never_leaks(monkeypatch, caplog, call):
+    requests = []
+
+    def _handler(request):
+        requests.append(request)
+        return httpx.Response(400, json={})
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(
+        gemini_client.httpx, "AsyncClient",
+        lambda **kw: real_client(transport=httpx.MockTransport(_handler), **kw),
+    )
+    with caplog.at_level("DEBUG"), pytest.raises(EmbeddingProviderError) as exc_info:
+        await (gemini_client.embed_batch(["a"]) if call == "batch" else gemini_client.embed_query("a"))
+    assert requests[0].headers["x-goog-api-key"] == "test-key"
+    assert "test-key" not in str(requests[0].url)
+    assert "400" in caplog.text  # the failure itself is still logged
+    assert "test-key" not in caplog.text + str(exc_info.value)

@@ -23,6 +23,9 @@ tier lifts that ceiling; a 429 is still handled via the queue backoff key
 
 `taskType`: documents are embedded as RETRIEVAL_DOCUMENT, queries as
 RETRIEVAL_QUERY (ADR 0107).
+
+The API key goes in the `x-goog-api-key` header, never in the URL: httpx puts
+the full URL in its exception text and INFO logs.
 """
 
 import logging
@@ -77,7 +80,7 @@ async def embed_batch(texts: Sequence[str], task_type: Optional[str] = TASK_TYPE
     }
     try:
         async with httpx.AsyncClient(timeout=settings.GEMINI_HTTP_TIMEOUT_SECONDS) as client:
-            resp = await client.post(url, params={"key": api_key}, json=body)
+            resp = await client.post(url, headers={"x-goog-api-key": api_key}, json=body)
         if resp.status_code == 429:
             logger.warning("Gemini batchEmbedContents quota exceeded (429)")
             raise EmbeddingProviderQuotaExceededError("Gemini quota exceeded")
@@ -107,7 +110,7 @@ async def embed_query(text: str, task_type: Optional[str] = TASK_TYPE_QUERY) -> 
     }
     try:
         async with httpx.AsyncClient(timeout=settings.GEMINI_HTTP_TIMEOUT_SECONDS) as client:
-            resp = await client.post(url, params={"key": api_key}, json=body)
+            resp = await client.post(url, headers={"x-goog-api-key": api_key}, json=body)
         if resp.status_code == 429:
             logger.warning("Gemini embedContent quota exceeded (429)")
             raise EmbeddingProviderQuotaExceededError("Gemini free-tier quota exceeded")

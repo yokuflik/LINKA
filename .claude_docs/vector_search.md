@@ -6,6 +6,8 @@
 - Send path -> `enqueue_message_for_embedding` (type-1 text only) -> `RPUSH` `{"id","content","attempts"}` (missing `attempts` = 0). Queue >= `VECTOR_QUEUE_FLUSH_SIZE` (50) fires a background `flush_queue`.
 - `taskType`: `embed_batch` = `RETRIEVAL_DOCUMENT` (set on every request in the batch), `embed_query` = `RETRIEVAL_QUERY`. Both caches key on task type.
 
+- API key: `x-goog-api-key` header only (here and in `modules/agents/gemini_client.py`), never a URL param - httpx copies the URL into exception text and INFO logs.
+
 ## Retry queue (ADR 0107)
 - `flush_queue`: no-op while Redis key `vector_embed_backoff_until` exists. Per chunk (`_embed_chunk`):
   - 429 (`EmbeddingProviderQuotaExceededError`, now also from `embed_batch`) -> set backoff key (`VECTOR_EMBED_BACKOFF_SECONDS`=30), requeue, attempts unchanged.

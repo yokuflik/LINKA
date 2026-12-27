@@ -78,11 +78,14 @@ async def _post_with_retry(url: str, api_key: str, body: dict) -> httpx.Response
     """POSTs to Gemini, retrying 429/503 with exponential backoff + jitter
     (ADR 0109). Returns the last response, whatever its status - the caller
     turns a failure into GeminiChatError. Timeouts are not retried."""
+    # Key in a header, never in the URL: httpx puts the full URL in its exception
+    # text and INFO logs.
+    headers = {"x-goog-api-key": api_key}
     max_retries = settings.AGENT_GEMINI_HTTP_MAX_RETRIES
     wait_left = settings.AGENT_GEMINI_HTTP_RETRY_MAX_WAIT_SECONDS
     async with httpx.AsyncClient(timeout=settings.GEMINI_HTTP_TIMEOUT_SECONDS) as client:
         for attempt in range(max_retries + 1):
-            resp = await client.post(url, params={"key": api_key}, json=body)
+            resp = await client.post(url, headers=headers, json=body)
             if resp.status_code not in _RETRYABLE_STATUS_CODES or attempt == max_retries:
                 return resp
             # Jitter spreads out turns that were all rejected at the same moment.

@@ -141,3 +141,17 @@ async def test_cached_tokens_are_parsed_and_logged(gemini, caplog):
 async def test_cached_tokens_default_to_zero_when_absent(gemini):
     gemini(_ok(usage={k: v for k, v in _USAGE.items() if k != "cachedContentTokenCount"}))
     assert (await _turn()).usage.cached_tokens == 0
+
+
+@pytest.mark.parametrize("call", ["turn", "structured"])
+async def test_api_key_is_sent_in_header_and_never_leaks(gemini, caplog, call):
+    requests, _ = gemini(_error(400))
+    with caplog.at_level(logging.DEBUG), pytest.raises(GeminiChatError) as exc_info:
+        if call == "turn":
+            await _turn()
+        else:
+            await generate_structured(model="m", system_prompt="", user_text="q", response_schema={})
+    assert requests[0].headers["x-goog-api-key"] == "test-key"
+    assert "test-key" not in str(requests[0].url)
+    assert "400" in caplog.text  # the failure itself is still logged
+    assert "test-key" not in caplog.text + str(exc_info.value)
